@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createVoiceTyping } from './voiceTyping.js';
 import './styles.css';
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const CHAT_ENDPOINT = `${API_URL}/chat/`;
 const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
+const CHAT_ERROR_MESSAGE = 'Some error occurred. Please try again.';
 console.log("API URL:", import.meta.env.VITE_API_URL);
 
 function createMessage(role, text) {
@@ -96,6 +98,19 @@ function ChatbotWidget() {
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
   const [isEnded, setIsEnded] = useState(false);
+  const [voiceState, setVoiceState] = useState('idle');
+  const [voiceError, setVoiceError] = useState('');
+  const voiceTypingRef = useRef(null);
+  if (!voiceTypingRef.current) {
+    voiceTypingRef.current = createVoiceTyping({
+      Recognition: window.SpeechRecognition || window.webkitSpeechRecognition,
+      language: navigator.language || 'en-IN',
+      onText: setInputValue,
+      onState: setVoiceState,
+      onError: setVoiceError,
+    });
+  }
+  const isVoiceActive = voiceState !== 'idle';
   const sessionIdRef = useRef(getChatSessionId());
   const requestCounterRef = useRef(0);
   const activeRequestRef = useRef(null);
@@ -111,6 +126,8 @@ function ChatbotWidget() {
     isEnded: false,
   });
   const messagesEndRef = useRef(null);
+
+  useEffect(() => () => voiceTypingRef.current.cancel(), []);
 
   useEffect(() => {
     latestChatStateRef.current = {
@@ -142,6 +159,7 @@ function ChatbotWidget() {
 
     function handleVisibilityChange() {
       if (document.visibilityState === 'hidden') {
+        voiceTypingRef.current.cancel();
         console.log('[Tech Webbed Chat] visibility hidden');
       }
     }
@@ -200,6 +218,25 @@ function ChatbotWidget() {
         createMessage('bot', 'Hi, I am the Tech Webbed AI Assistant.'),
       ]);
     }
+  }
+
+  function closeChat() {
+    voiceTypingRef.current.cancel();
+    setVoiceError('');
+    setIsOpen(false);
+  }
+
+  function toggleVoiceTyping() {
+    if (isSending || isEnded || activeRequestRef.current || endChatInProgressRef.current) return;
+    if (isVoiceActive) voiceTypingRef.current.stop();
+    else voiceTypingRef.current.start(inputValue);
+  }
+
+  function handleInputChange(event) {
+    // Manual edits take precedence over any delayed recognition results.
+    voiceTypingRef.current.cancel();
+    setVoiceError('');
+    setInputValue(event.target.value);
   }
 
   function addMessage(role, text) {
@@ -263,6 +300,7 @@ function ChatbotWidget() {
   }
 
   function sendExitEndChat(trigger) {
+    voiceTypingRef.current.cancel();
     const currentChatState = latestChatStateRef.current;
 
     if (!shouldSendExitEndChat(currentChatState)) {
@@ -356,6 +394,8 @@ function ChatbotWidget() {
       return;
     }
 
+    voiceTypingRef.current.cancel();
+    setVoiceError('');
     clearInactivityTimer();
     addMessage('user', text);
     setInputValue('');
@@ -439,16 +479,14 @@ function ChatbotWidget() {
           })
       );
     } catch (error) {
+      console.error('[Tech Webbed Chat] message request failed', error);
       setMessages((currentMessages) =>
         currentMessages
           .filter((message) => message.id !== statusId)
           .concat({
             id: crypto.randomUUID(),
             role: 'bot',
-            text:
-              error.message === 'Failed to fetch'
-                ? 'Unable to reach Tech Webbed chat. Please make sure the backend server is running.'
-                : error.message || 'Sorry, something went wrong. Please try again.',
+            text: CHAT_ERROR_MESSAGE,
           })
       );
     } finally {
@@ -485,6 +523,8 @@ function ChatbotWidget() {
       return;
     }
 
+    voiceTypingRef.current.cancel();
+    setVoiceError('');
     clearInactivityTimer();
     console.log('[Tech Webbed Chat] end chat trigger fired', trigger);
     endChatInProgressRef.current = true;
@@ -517,13 +557,14 @@ function ChatbotWidget() {
           })
       );
     } catch (error) {
+      console.error('[Tech Webbed Chat] end chat request failed', error);
       setMessages((currentMessages) =>
         currentMessages
           .filter((message) => message.id !== statusId)
           .concat({
             id: crypto.randomUUID(),
             role: 'bot',
-            text: error.message || 'Unable to end the chat right now. Please try again.',
+            text: CHAT_ERROR_MESSAGE,
           })
       );
     } finally {
@@ -564,7 +605,7 @@ function ChatbotWidget() {
               <p className="tw-chatbot__eyebrow">AI Chatbot</p>
               <h1>Tech Webbed AI Assistant</h1>
             </div>
-            <button className="tw-chatbot__close" type="button" aria-label="Close chat" onClick={() => setIsOpen(false)}>
+            <button className="tw-chatbot__close" type="button" aria-label="Close chat" onClick={closeChat}>
               x
             </button>
           </header>
@@ -587,9 +628,28 @@ function ChatbotWidget() {
               autoComplete="off"
               placeholder="Type your message..."
               aria-label="Message"
-              onChange={(event) => setInputValue(event.target.value)}
+              onChange={handleInputChange}
               onKeyDown={handleInputKeyDown}
             />
+            <button
+              className={`tw-chatbot__mic${isVoiceActive ? ' tw-chatbot__mic--active' : ''}`}
+              type="button"
+              aria-label={isVoiceActive ? 'Stop voice typing' : 'Start voice typing'}
+              aria-pressed={isVoiceActive}
+              aria-describedby="voice-typing-status"
+              title={voiceTypingRef.current.supported ? 'Voice typing' : 'Voice typing is unavailable in this browser'}
+              disabled={isSending || isEnded || voiceState === 'stopping' || !voiceTypingRef.current.supported}
+              onClick={toggleVoiceTyping}
+            >
+              {isVoiceActive ? (
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+              ) : (
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3" />
+                  <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
+                </svg>
+              )}
+            </button>
             <button
               className="tw-chatbot__send"
               type="button"
@@ -599,6 +659,15 @@ function ChatbotWidget() {
               Send
             </button>
           </div>
+
+          <p id="voice-typing-status" className="tw-chatbot__voice-status" role="status">
+            {voiceError ? CHAT_ERROR_MESSAGE : (
+              !voiceTypingRef.current.supported ? 'Voice typing is unavailable in this browser. You can still type.' :
+              voiceState === 'starting' ? 'Starting microphone…' :
+              voiceState === 'listening' ? 'Listening… Click the mic to stop, then review and send.' :
+              voiceState === 'stopping' ? 'Finishing voice typing…' : ''
+            )}
+          </p>
 
           <button
             className="tw-chatbot__end"

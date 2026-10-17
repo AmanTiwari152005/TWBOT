@@ -117,6 +117,14 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CORS_ALLOW_ALL_ORIGINS = os.getenv('CORS_ALLOW_ALL_ORIGINS', 'False').lower() == 'true'
 
+# Throttle histories are temporary and local to each server worker.
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'chat-throttling',
+    },
+}
+
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
@@ -125,6 +133,12 @@ REST_FRAMEWORK = {
         'rest_framework.parsers.JSONParser',
         'chat.parsers.PlainTextJSONParser',
     ],
+    'DEFAULT_THROTTLE_RATES': {
+        'chat_burst': os.getenv('CHAT_BURST_RATE', '10/min'),
+        'chat_hourly': os.getenv('CHAT_HOURLY_RATE', '100/hour'),
+    },
+    # Ignore client-supplied forwarded headers unless trusted proxies are configured.
+    'NUM_PROXIES': int(os.getenv('THROTTLE_NUM_PROXIES', '0')),
 }
 
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')

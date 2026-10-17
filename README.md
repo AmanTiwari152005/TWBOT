@@ -73,6 +73,31 @@ The backend API endpoint is:
 POST /chat/
 ```
 
+The chat endpoint limits each IP address to 10 requests per minute and 100 per
+hour, across messages, lead capture, and end-chat requests. Excess requests return
+HTTP 429 with a `Retry-After` header. The frontend displays a generic error
+message; the visitor can retry after the wait.
+
+Optional backend environment variables:
+
+```env
+CHAT_BURST_RATE=10/min
+CHAT_HOURLY_RATE=100/hour
+THROTTLE_NUM_PROXIES=0
+```
+
+Throttling uses Django's built-in memory cache and requires no additional service
+or database migration. Counts are separate for each server worker and reset when
+that worker restarts. These are approximate usage limits, not strict concurrent
+request limits or DDoS protection. Visitors sharing a public IP share its allowance.
+
+By default, IP identification uses the direct connection address and ignores
+`X-Forwarded-For`. Behind a reverse proxy such as Render, set
+`THROTTLE_NUM_PROXIES` to the verified number of trusted proxies and ensure the
+proxy sanitizes forwarded headers. An incorrect proxy setting can group visitors
+under the proxy's IP or allow clients to bypass limits. Restart the backend after
+changing these settings.
+
 When the frontend sends `action: "end_chat"`, the backend generates a PDF transcript and emails it to `LEAD_NOTIFICATION_EMAIL` using Resend.
 
 The frontend also sends best-effort end-chat requests on tab close, refresh, page hide, and browser/mobile backgrounding. For hard process kills where the browser cannot send any final request, run the backend stale-session command from a scheduler:
@@ -96,11 +121,44 @@ Frontend `.env`:
 VITE_API_URL=http://127.0.0.1:8000
 ```
 
+If `.env` points to a deployed backend, put this same setting in
+`frontend/.env.development.local` to use local Django during `npm run dev`.
+This ignored, development-only override leaves the production build's API URL
+unchanged. Restart Vite after changing environment settings. Django's root URL
+(`http://127.0.0.1:8000/`) normally returns 404; the frontend uses `POST /chat/`.
+
 Local frontend URL:
 
 ```text
 http://127.0.0.1:5173
 ```
+
+### Voice typing
+
+Click the microphone beside Send, allow microphone access, and speak. Recognized
+words appear in the existing message input. Click the mic again to stop, review
+or edit the text, and press Send. Voice typing never sends a message automatically.
+It uses the browser's preferred language. Editing the draft manually stops
+dictation so delayed speech results cannot overwrite your changes.
+
+Voice typing uses `SpeechRecognition` / `webkitSpeechRecognition` where available.
+Browser support varies, and the browser may send audio to its speech-recognition
+provider and require an internet connection. Serve the deployed frontend over
+HTTPS and allow microphone access. Unsupported browsers and microphone errors
+retain ordinary text typing. No new application API key, audio upload endpoint,
+or backend dependency is needed.
+
+Listening stops when a message is sent, chat is closed or ended, or the page is
+hidden or unloaded. The existing inactivity timer still applies. Submitted voice
+text follows the same `/chat/` requests, lead capture, transcript PDF, and end-chat
+email flow as typed text; unsent drafts and audio are not added to the transcript.
+
+For WordPress embeds, add `allow="microphone"` to the iframe (see below). The
+parent site's Permissions Policy must also permit microphone access for the
+chatbot origin. Embedded recognition can still vary by browser; test it on the
+actual site, and open the chatbot directly if the browser blocks it in an iframe.
+
+Run the frontend voice-controller tests with `cd frontend && npm test`.
 
 ## Render Backend Deployment
 
@@ -197,6 +255,7 @@ After the Vercel frontend is live, embed it into WordPress:
 ```html
 <iframe
   src="https://your-frontend.vercel.app"
+  allow="microphone"
   style="position:fixed;right:0;bottom:0;width:420px;height:660px;border:0;z-index:999999;"
   title="Tech Webbed Chatbot"
 ></iframe>

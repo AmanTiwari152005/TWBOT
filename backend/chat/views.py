@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from .models import ChatMessage, UserLead
 from .serializers import ChatRequestSerializer
 from .services import get_ai_response, send_chat_transcript_email, send_lead_capture_email
+from .throttles import ChatBurstThrottle, ChatHourlyThrottle
 
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,7 @@ logger = logging.getLogger(__name__)
 class ChatAPIView(APIView):
     authentication_classes = []
     permission_classes = []
+    throttle_classes = [ChatBurstThrottle, ChatHourlyThrottle]
 
     def post(self, request):
         serializer = ChatRequestSerializer(data=request.data)
