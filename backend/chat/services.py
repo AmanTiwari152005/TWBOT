@@ -304,7 +304,7 @@ def normalize_frontend_conversation(frontend_conversation):
         role = str(item.get('role', '')).strip().title()
         text = str(item.get('text', '')).strip()
 
-        if not role or not text or role.lower() == 'status':
+        if role not in ('User', 'Bot') or not text:
             continue
 
         normalized.append(
@@ -340,9 +340,9 @@ def build_pdf_transcript(lead, frontend_conversation=None):
 
     story.append(Paragraph('Tech Webbed Chat Transcript', styles['Title']))
     story.append(Spacer(1, 12))
-    story.append(Paragraph(f'<b>Lead:</b> {lead.name}', styles['Normal']))
-    story.append(Paragraph(f'<b>WhatsApp number:</b> {lead.phone or "Not provided"}', styles['Normal']))
-    story.append(Paragraph(f'<b>Business type:</b> {lead.business_type}', styles['Normal']))
+    story.append(Paragraph(f'<b>Lead:</b> {escape(lead.name)}', styles['Normal']))
+    story.append(Paragraph(f'<b>WhatsApp number:</b> {escape(lead.phone or "Not provided")}', styles['Normal']))
+    story.append(Paragraph(f'<b>Business type:</b> {escape(lead.business_type)}', styles['Normal']))
     story.append(Paragraph(f'<b>Created at:</b> {timezone.localtime(lead.created_at):%Y-%m-%d %H:%M:%S}', styles['Normal']))
     story.append(Paragraph(f'<b>Generated at:</b> {timezone.localtime(timezone.now()):%Y-%m-%d %H:%M:%S}', styles['Normal']))
     story.append(Spacer(1, 16))
@@ -397,9 +397,9 @@ def send_chat_transcript_email(lead, frontend_conversation=None):
         'subject': f'Tech Webbed chat transcript - {lead.name}',
         'html': (
             '<p>A chatbot conversation has ended.</p>'
-            f'<p><strong>Lead:</strong> {lead.name}<br />'
-            f'<strong>WhatsApp number:</strong> {lead.phone or "Not provided"}<br />'
-            f'<strong>Business type:</strong> {lead.business_type}</p>'
+            f'<p><strong>Lead:</strong> {escape(lead.name)}<br />'
+            f'<strong>WhatsApp number:</strong> {escape(lead.phone or "Not provided")}<br />'
+            f'<strong>Business type:</strong> {escape(lead.business_type)}</p>'
             '<p>The full chat transcript is attached as a PDF.</p>'
         ),
         'attachments': [
@@ -426,9 +426,9 @@ def send_lead_capture_email(lead):
         'subject': f'New Tech Webbed chatbot lead - {lead.name}',
         'html': (
             '<p>A new chatbot lead was captured.</p>'
-            f'<p><strong>Lead:</strong> {lead.name}<br />'
-            f'<strong>WhatsApp number:</strong> {lead.phone or "Not provided"}<br />'
-            f'<strong>Business type:</strong> {lead.business_type}<br />'
+            f'<p><strong>Lead:</strong> {escape(lead.name)}<br />'
+            f'<strong>WhatsApp number:</strong> {escape(lead.phone or "Not provided")}<br />'
+            f'<strong>Business type:</strong> {escape(lead.business_type)}<br />'
             f'<strong>Lead ID:</strong> {lead.id}</p>'
             '<p>The final chat transcript will be sent when the chat ends.</p>'
         ),
@@ -470,9 +470,9 @@ def get_ai_response(lead, user_message):
         completion = client.chat.completions.create(
             model=settings.OPENAI_MODEL,
             messages=build_messages(lead, user_message),
-            max_completion_tokens=350,
+            # Includes hidden reasoning tokens, so leave room for the visible reply.
+            max_completion_tokens=800,
             reasoning_effort='low',
-            verbosity='low',
         )
     except (APIConnectionError, APIError, AuthenticationError, RateLimitError, OpenAIError) as error:
         logger.exception('OpenAI chat completion failed for lead_id=%s: %s', lead.id, error)

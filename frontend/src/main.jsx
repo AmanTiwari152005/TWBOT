@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { normalizePhoneNumber } from './phone.js';
 import { createVoiceTyping } from './voiceTyping.js';
 import './styles.css';
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 const CHAT_ENDPOINT = `${API_URL}/chat/`;
 const INACTIVITY_TIMEOUT_MS = 3 * 60 * 1000;
+// Keep in step with the limits in backend/chat/serializers.py.
+const MAX_MESSAGE_LENGTH = 2000;
+const MAX_CONVERSATION_ITEMS = 300;
 const CHAT_ERROR_MESSAGE = 'Some error occurred. Please try again.';
 console.log("API URL:", import.meta.env.VITE_API_URL);
 
@@ -67,27 +71,6 @@ function extractName(value) {
   return cleaned;
 }
 
-function normalizePhoneNumber(value) {
-  const trimmed = value.trim();
-  let digits = trimmed.replace(/\D/g, '');
-
-  if (!/^\+?[\d\s().-]+$/.test(trimmed)) {
-    return '';
-  }
-
-  if (digits.startsWith('91') && digits.length === 12) {
-    digits = digits.slice(2);
-  }
-
-  digits = digits.replace(/^0+/, '');
-
-  if (digits.length !== 10 || !/^[6-9]/.test(digits)) {
-    return '';
-  }
-
-  return digits;
-}
-
 function ChatbotWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
@@ -105,7 +88,7 @@ function ChatbotWidget() {
     voiceTypingRef.current = createVoiceTyping({
       Recognition: window.SpeechRecognition || window.webkitSpeechRecognition,
       language: navigator.language || 'en-IN',
-      onText: setInputValue,
+      onText: (text) => setInputValue(text.slice(0, MAX_MESSAGE_LENGTH)),
       onState: setVoiceState,
       onError: setVoiceError,
     });
@@ -259,7 +242,7 @@ function ChatbotWidget() {
       lead_id: currentChatState.leadId,
       name: currentChatState.leadDetails.name,
       phone: currentChatState.leadDetails.phone,
-      conversation: currentChatState.messages,
+      conversation: currentChatState.messages.slice(-MAX_CONVERSATION_ITEMS),
     };
   }
 
@@ -429,7 +412,7 @@ function ChatbotWidget() {
       const phone = normalizePhoneNumber(text);
 
       if (!phone) {
-        addMessage('bot', 'Please enter a valid WhatsApp number only to continue.');
+        addMessage('bot', 'Please enter a valid WhatsApp number only to continue. For Qatar, start with +974.');
         return;
       }
 
@@ -624,6 +607,7 @@ function ChatbotWidget() {
               className="tw-chatbot__input"
               type="text"
               value={inputValue}
+              maxLength={MAX_MESSAGE_LENGTH}
               disabled={isSending || isEnded}
               autoComplete="off"
               placeholder="Type your message..."
