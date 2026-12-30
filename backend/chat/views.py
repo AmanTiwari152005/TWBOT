@@ -1,8 +1,10 @@
 import logging
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -15,10 +17,23 @@ from .throttles import ChatBurstThrottle, ChatHourlyThrottle
 logger = logging.getLogger(__name__)
 
 
+class RequestTooLarge(APIException):
+    status_code = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
+    default_detail = 'Request is too large.'
+    default_code = 'request_too_large'
+
+
 class ChatAPIView(APIView):
     authentication_classes = []
     permission_classes = []
     throttle_classes = [ChatBurstThrottle, ChatHourlyThrottle]
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+
+        # Checked before parsing. Django reads no more than the declared length.
+        if int(request.META.get('CONTENT_LENGTH') or 0) > settings.CHAT_MAX_BODY_BYTES:
+            raise RequestTooLarge()
 
     def post(self, request):
         serializer = ChatRequestSerializer(data=request.data)
@@ -146,21 +161,13 @@ class ChatAPIView(APIView):
         lead.save(update_fields=['last_activity'])
 
     def get_or_create_lead(self, data):
-        lead_id = data.get('lead_id')
-        session_id = data.get('session_id', '').strip() or None
+        # The random session_id is the only proof of ownership. lead_id is sequential and
+        # guessable, so it must never be used to look up a lead.
+        session_id = data['session_id']
         name = data.get('name', '').strip()
         phone = data.get('phone', '').strip()
         business_type = data.get('business_type', '').strip()
-        lead = None
-
-        if lead_id:
-            try:
-                lead = UserLead.objects.get(id=lead_id)
-            except UserLead.DoesNotExist:
-                pass
-
-        if not lead and session_id:
-            lead = UserLead.objects.filter(session_id=session_id).first()
+        lead = UserLead.objects.filter(session_id=session_id).first()
 
         if not lead:
             try:
@@ -173,15 +180,10 @@ class ChatAPIView(APIView):
                     last_activity=timezone.now(),
                 )
             except IntegrityError:
-                if not session_id:
-                    raise
                 lead = UserLead.objects.get(session_id=session_id)
 
         update_fields = []
 
-        if session_id and not lead.session_id:
-            lead.session_id = session_id
-            update_fields.append('session_id')
         if name and lead.name == 'Website Visitor':
             lead.name = name
             update_fields.append('name')

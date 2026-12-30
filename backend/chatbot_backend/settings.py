@@ -141,8 +141,19 @@ REST_FRAMEWORK = {
     'NUM_PROXIES': int(os.getenv('THROTTLE_NUM_PROXIES', '0')),
 }
 
+# Header holding the visitor's IP, set by a trusted edge that clients cannot override.
+# Render sits behind Cloudflare, which rejects requests that supply this header themselves.
+# Leave empty anywhere the edge does not guarantee that.
+CLIENT_IP_HEADER = os.getenv(
+    'CLIENT_IP_HEADER',
+    'CF-Connecting-IP' if os.getenv('RENDER', '').lower() == 'true' else '',
+).strip()
+
+# Largest accepted /chat/ request body, in bytes.
+CHAT_MAX_BODY_BYTES = int(os.getenv('CHAT_MAX_BODY_BYTES', str(512 * 1024)))
+
 OPENAI_API_KEY = os.getenv('OPENAI_API_KEY', '')
-OPENAI_MODEL = os.getenv('OPENAI_MODEL', 'gpt-5-mini')
+OPENAI_MODEL = os.getenv('OPENAI_MODEL') or 'gpt-6.1-terra'
 RESEND_API_KEY = os.getenv('RESEND_API_KEY', '')
 RESEND_FROM_EMAIL = os.getenv('RESEND_FROM_EMAIL', 'Tech Webbed <support@techwebbed.com>')
 LEAD_NOTIFICATION_EMAIL = os.getenv('LEAD_NOTIFICATION_EMAIL', '')

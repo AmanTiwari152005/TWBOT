@@ -60,7 +60,7 @@ CSRF_TRUSTED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 DATABASE_URL=
 
 OPENAI_API_KEY=your_openai_key
-OPENAI_MODEL=gpt-5-mini
+OPENAI_MODEL=gpt-6.1-terra
 
 RESEND_API_KEY=your_resend_key
 RESEND_FROM_EMAIL=Tech Webbed <support@techwebbed.com>
@@ -84,6 +84,7 @@ Optional backend environment variables:
 CHAT_BURST_RATE=10/min
 CHAT_HOURLY_RATE=100/hour
 THROTTLE_NUM_PROXIES=0
+CHAT_MAX_BODY_BYTES=524288
 ```
 
 Throttling uses Django's built-in memory cache and requires no additional service
@@ -91,12 +92,20 @@ or database migration. Counts are separate for each server worker and reset when
 that worker restarts. These are approximate usage limits, not strict concurrent
 request limits or DDoS protection. Visitors sharing a public IP share its allowance.
 
-By default, IP identification uses the direct connection address and ignores
-`X-Forwarded-For`. Behind a reverse proxy such as Render, set
-`THROTTLE_NUM_PROXIES` to the verified number of trusted proxies and ensure the
-proxy sanitizes forwarded headers. An incorrect proxy setting can group visitors
-under the proxy's IP or allow clients to bypass limits. Restart the backend after
-changing these settings.
+On Render (detected by its `RENDER` variable), visitors are identified by the
+`CF-Connecting-IP` header, which Render's Cloudflare edge sets and visitors cannot
+override. Set `CLIENT_IP_HEADER` to use another header, or to an empty value to turn
+this off. Only name a header that your edge always overwrites. Without a header, the
+limit uses the direct connection address, or `X-Forwarded-For` when
+`THROTTLE_NUM_PROXIES` is set to the verified number of trusted proxies. Restart the
+backend after changing these settings.
+
+Every `/chat/` request must include `session_id`, a random value created by the widget.
+It is the only way to reach a visitor's saved chat; `lead_id` is returned for reference
+and ignored when sent. Messages are limited to 2,000 characters, transcripts to 300
+messages, and request bodies to `CHAT_MAX_BODY_BYTES` (512 KB by default).
+
+Contact numbers can be Indian mobiles, or Qatar numbers entered with `+974`.
 
 When the frontend sends `action: "end_chat"`, the backend generates a PDF transcript and emails it to `LEAD_NOTIFICATION_EMAIL` using Resend.
 
@@ -194,7 +203,7 @@ CORS_ALLOW_ALL_ORIGINS=False
 CSRF_TRUSTED_ORIGINS=https://your-frontend.vercel.app,https://yourwordpresssite.com
 
 OPENAI_API_KEY=your_openai_key
-OPENAI_MODEL=gpt-5-mini
+OPENAI_MODEL=gpt-6.1-terra
 
 RESEND_API_KEY=your_resend_key
 RESEND_FROM_EMAIL=Tech Webbed <support@techwebbed.com>
